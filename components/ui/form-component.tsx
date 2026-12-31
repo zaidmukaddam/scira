@@ -5255,6 +5255,8 @@ const FormComponent: React.FC<FormComponentProps> = ({
     ],
   );
 
+  // ResizeObserver runs after rewrapping, so remember the previous scroll limit.
+  const maxScrollTopRef = useRef(0);
   const resizeTextarea = useCallback(
     (source: 'input' | 'layout') => {
       if (!inputRef.current) return;
@@ -5266,6 +5268,7 @@ const FormComponent: React.FC<FormComponentProps> = ({
       // visible page jump while the browser recalculates layout.
       const prevWindowScroll = window.scrollY;
       const prevTextareaScroll = target.scrollTop;
+      const wasAtBottom = prevTextareaScroll >= maxScrollTopRef.current - 1;
 
       target.style.height = 'auto';
 
@@ -5281,12 +5284,12 @@ const FormComponent: React.FC<FormComponentProps> = ({
 
       // Restore positions that may have shifted during the collapse.
       window.scrollTo({ top: prevWindowScroll });
-      target.scrollTop = prevTextareaScroll;
+      maxScrollTopRef.current = target.scrollHeight - target.clientHeight;
 
-      // Keep the cursor visible when typing at the end of a long prompt.
-      if (source === 'input' && target.selectionStart === target.value.length) {
-        target.scrollTop = target.scrollHeight;
-      }
+      // Follow a visible end caret across rewraps, but let readers stay scrolled up.
+      const followCaret = source === 'input' || (document.activeElement === target && wasAtBottom);
+      target.scrollTop =
+        followCaret && target.selectionStart === target.value.length ? maxScrollTopRef.current : prevTextareaScroll;
     },
     [inputRef],
   );
