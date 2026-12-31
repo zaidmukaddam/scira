@@ -5255,46 +5255,74 @@ const FormComponent: React.FC<FormComponentProps> = ({
     ],
   );
 
-  const resizeTextarea = useCallback(() => {
-    if (!inputRef.current) return;
+  // ResizeObserver runs after rewrapping, so remember the previous scroll limit.
+  const maxScrollTopRef = useRef(0);
+  const resizeTextarea = useCallback(
+    (source: 'input' | 'layout') => {
+      if (!inputRef.current) return;
 
-    const target = inputRef.current;
-    const maxHeight = 300;
+      const target = inputRef.current;
+      const maxHeight = 300;
 
-    // Save scroll positions so the "height = auto" collapse doesn't cause a
-    // visible page jump while the browser recalculates layout.
-    const prevWindowScroll = window.scrollY;
-    const prevTextareaScroll = target.scrollTop;
+      // Save scroll positions so the "height = auto" collapse doesn't cause a
+      // visible page jump while the browser recalculates layout.
+      const prevWindowScroll = window.scrollY;
+      const prevTextareaScroll = target.scrollTop;
+      const wasAtBottom = prevTextareaScroll >= maxScrollTopRef.current - 1;
 
-    target.style.height = 'auto';
+      target.style.height = 'auto';
 
-    const scrollHeight = target.scrollHeight;
+      const scrollHeight = target.scrollHeight;
 
-    if (scrollHeight > maxHeight) {
-      target.style.height = `${maxHeight}px`;
-      target.style.overflowY = 'auto';
-    } else {
-      target.style.height = `${scrollHeight}px`;
-      target.style.overflowY = 'hidden';
-    }
+      if (scrollHeight > maxHeight) {
+        target.style.height = `${maxHeight}px`;
+        target.style.overflowY = 'auto';
+      } else {
+        target.style.height = `${scrollHeight}px`;
+        target.style.overflowY = 'hidden';
+      }
 
-    // Restore positions that may have shifted during the collapse.
-    window.scrollTo({ top: prevWindowScroll });
-    target.scrollTop = prevTextareaScroll;
+      // Restore positions that may have shifted during the collapse.
+      window.scrollTo({ top: prevWindowScroll });
+      maxScrollTopRef.current = target.scrollHeight - target.clientHeight;
 
-    // Keep the cursor visible when typing at the end of a long prompt.
-    if (target.selectionStart === target.value.length) {
-      target.scrollTop = target.scrollHeight;
-    }
-  }, [inputRef]);
+      // Follow a visible end caret across rewraps, but let readers stay scrolled up.
+      const followCaret = source === 'input' || (document.activeElement === target && wasAtBottom);
+      target.scrollTop =
+        followCaret && target.selectionStart === target.value.length ? maxScrollTopRef.current : prevTextareaScroll;
+    },
+    [inputRef],
+  );
 
-  // Resize textarea when input value changes using rAF for immediate visual response
   const resizeRafRef = useRef<number>(0);
+  const scheduleTextareaResize = useCallback(
+    (source: 'input' | 'layout') => {
+      cancelAnimationFrame(resizeRafRef.current);
+      resizeRafRef.current = requestAnimationFrame(() => resizeTextarea(source));
+    },
+    [resizeTextarea],
+  );
+
   useEffect(() => {
-    cancelAnimationFrame(resizeRafRef.current);
-    resizeRafRef.current = requestAnimationFrame(resizeTextarea);
+    if (!isRecording) scheduleTextareaResize('input');
     return () => cancelAnimationFrame(resizeRafRef.current);
-  }, [input, resizeTextarea]);
+  }, [input, isRecording, scheduleTextareaResize]);
+
+  // A layout change can rewrap the prompt without changing its value.
+  useEffect(() => {
+    const target = inputRef.current;
+    if (!target || isRecording || typeof ResizeObserver === 'undefined') return;
+
+    let width = target.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      // Ignore height changes caused by resizeTextarea itself.
+      if (target.offsetWidth === width) return;
+      width = target.offsetWidth;
+      scheduleTextareaResize('layout');
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [inputRef, isRecording, scheduleTextareaResize]);
 
   // Handle cursor positioning: move to end if cursor is at start when textarea has value
   // This handles both initial mount (from localStorage) and external value changes (example selection)
@@ -5631,7 +5659,7 @@ const FormComponent: React.FC<FormComponentProps> = ({
                   onFocus={handleTextareaFocus}
                   onBlur={handleTextareaBlur}
                   disabled={isEnhancing || isTypewriting}
-                  onInput={resizeTextarea}
+                  onInput={() => resizeTextarea('input')}
                   className={cn(
                     'w-full rounded-xl rounded-b-none text-[16px]!',
                     'leading-normal',
