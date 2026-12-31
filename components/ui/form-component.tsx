@@ -5288,13 +5288,32 @@ const FormComponent: React.FC<FormComponentProps> = ({
     }
   }, [inputRef]);
 
-  // Resize textarea when input value changes using rAF for immediate visual response
   const resizeRafRef = useRef<number>(0);
-  useEffect(() => {
+  const scheduleTextareaResize = useCallback(() => {
     cancelAnimationFrame(resizeRafRef.current);
     resizeRafRef.current = requestAnimationFrame(resizeTextarea);
+  }, [resizeTextarea]);
+
+  useEffect(() => {
+    if (!isRecording) scheduleTextareaResize();
     return () => cancelAnimationFrame(resizeRafRef.current);
-  }, [input, resizeTextarea]);
+  }, [input, isRecording, scheduleTextareaResize]);
+
+  // A layout change can rewrap the prompt without changing its value.
+  useEffect(() => {
+    const target = inputRef.current;
+    if (!target || isRecording || typeof ResizeObserver === 'undefined') return;
+
+    let width = target.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      // Ignore height changes caused by resizeTextarea itself.
+      if (target.offsetWidth === width) return;
+      width = target.offsetWidth;
+      scheduleTextareaResize();
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [inputRef, isRecording, scheduleTextareaResize]);
 
   // Handle cursor positioning: move to end if cursor is at start when textarea has value
   // This handles both initial mount (from localStorage) and external value changes (example selection)
