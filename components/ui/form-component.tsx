@@ -5255,47 +5255,53 @@ const FormComponent: React.FC<FormComponentProps> = ({
     ],
   );
 
-  const resizeTextarea = useCallback(() => {
-    if (!inputRef.current) return;
+  const resizeTextarea = useCallback(
+    (source: 'input' | 'layout') => {
+      if (!inputRef.current) return;
 
-    const target = inputRef.current;
-    const maxHeight = 300;
+      const target = inputRef.current;
+      const maxHeight = 300;
 
-    // Save scroll positions so the "height = auto" collapse doesn't cause a
-    // visible page jump while the browser recalculates layout.
-    const prevWindowScroll = window.scrollY;
-    const prevTextareaScroll = target.scrollTop;
+      // Save scroll positions so the "height = auto" collapse doesn't cause a
+      // visible page jump while the browser recalculates layout.
+      const prevWindowScroll = window.scrollY;
+      const prevTextareaScroll = target.scrollTop;
 
-    target.style.height = 'auto';
+      target.style.height = 'auto';
 
-    const scrollHeight = target.scrollHeight;
+      const scrollHeight = target.scrollHeight;
 
-    if (scrollHeight > maxHeight) {
-      target.style.height = `${maxHeight}px`;
-      target.style.overflowY = 'auto';
-    } else {
-      target.style.height = `${scrollHeight}px`;
-      target.style.overflowY = 'hidden';
-    }
+      if (scrollHeight > maxHeight) {
+        target.style.height = `${maxHeight}px`;
+        target.style.overflowY = 'auto';
+      } else {
+        target.style.height = `${scrollHeight}px`;
+        target.style.overflowY = 'hidden';
+      }
 
-    // Restore positions that may have shifted during the collapse.
-    window.scrollTo({ top: prevWindowScroll });
-    target.scrollTop = prevTextareaScroll;
+      // Restore positions that may have shifted during the collapse.
+      window.scrollTo({ top: prevWindowScroll });
+      target.scrollTop = prevTextareaScroll;
 
-    // Keep the cursor visible when typing at the end of a long prompt.
-    if (target.selectionStart === target.value.length) {
-      target.scrollTop = target.scrollHeight;
-    }
-  }, [inputRef]);
+      // Keep the cursor visible when typing at the end of a long prompt.
+      if (source === 'input' && target.selectionStart === target.value.length) {
+        target.scrollTop = target.scrollHeight;
+      }
+    },
+    [inputRef],
+  );
 
   const resizeRafRef = useRef<number>(0);
-  const scheduleTextareaResize = useCallback(() => {
-    cancelAnimationFrame(resizeRafRef.current);
-    resizeRafRef.current = requestAnimationFrame(resizeTextarea);
-  }, [resizeTextarea]);
+  const scheduleTextareaResize = useCallback(
+    (source: 'input' | 'layout') => {
+      cancelAnimationFrame(resizeRafRef.current);
+      resizeRafRef.current = requestAnimationFrame(() => resizeTextarea(source));
+    },
+    [resizeTextarea],
+  );
 
   useEffect(() => {
-    if (!isRecording) scheduleTextareaResize();
+    if (!isRecording) scheduleTextareaResize('input');
     return () => cancelAnimationFrame(resizeRafRef.current);
   }, [input, isRecording, scheduleTextareaResize]);
 
@@ -5309,7 +5315,7 @@ const FormComponent: React.FC<FormComponentProps> = ({
       // Ignore height changes caused by resizeTextarea itself.
       if (target.offsetWidth === width) return;
       width = target.offsetWidth;
-      scheduleTextareaResize();
+      scheduleTextareaResize('layout');
     });
     observer.observe(target);
     return () => observer.disconnect();
@@ -5650,7 +5656,7 @@ const FormComponent: React.FC<FormComponentProps> = ({
                   onFocus={handleTextareaFocus}
                   onBlur={handleTextareaBlur}
                   disabled={isEnhancing || isTypewriting}
-                  onInput={resizeTextarea}
+                  onInput={() => resizeTextarea('input')}
                   className={cn(
                     'w-full rounded-xl rounded-b-none text-[16px]!',
                     'leading-normal',
